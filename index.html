@@ -11,6 +11,7 @@
             font-family: Arial, sans-serif;
             background-color: #222;
             color: #fff;
+            touch-action: none;
         }
         #info {
             position: absolute;
@@ -143,6 +144,10 @@
         let pickedObject = null;
         let mouseDown = false;
         let mouseX = 0, mouseY = 0;
+        let cameraRotation = { x: 0, y: 0 };
+        let cameraMove = { forward: 0, backward: 0, left: 0, right: 0, up: 0, down: 0 };
+        let isMouseDown = false;
+        let previousMousePosition = { x: 0, y: 0 };
 
         // Create materials
         const blockMaterial = new THREE.MeshStandardMaterial({
@@ -182,28 +187,53 @@
         pickupBtn.addEventListener('click', togglePickupMode);
         qualitySelect.addEventListener('change', updateQuality);
 
-        window.addEventListener('mousemove', (e) => {
-            mouseX = (e.clientX / window.innerWidth) * 2 - 1;
-            mouseY = -(e.clientY / window.innerHeight) * 2 + 1;
+        // Mouse controls
+        document.addEventListener('mousedown', (e) => {
+            isMouseDown = true;
+            previousMousePosition = { x: e.clientX, y: e.clientY };
         });
 
-        window.addEventListener('mousedown', () => mouseDown = true);
-        window.addEventListener('mouseup', () => mouseDown = false);
+        document.addEventListener('mousemove', (e) => {
+            if (isMouseDown) {
+                const deltaX = e.clientX - previousMousePosition.x;
+                const deltaY = e.clientY - previousMousePosition.y;
 
-        window.addEventListener('keydown', (e) => {
-            if (e.key.toLowerCase() === 'w') moveCamera(0, 0, -0.5);
-            if (e.key.toLowerCase() === 's') moveCamera(0, 0, 0.5);
-            if (e.key.toLowerCase() === 'a') moveCamera(-0.5, 0, 0);
-            if (e.key.toLowerCase() === 'd') moveCamera(0.5, 0, 0);
-            if (e.key === 'q') moveCamera(0, 0.5, 0);
-            if (e.key === 'e') moveCamera(0, -0.5, 0);
+                cameraRotation.y += deltaX * 0.01;
+                cameraRotation.x += deltaY * 0.01;
+
+                // Clamp vertical rotation
+                cameraRotation.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, cameraRotation.x));
+
+                previousMousePosition = { x: e.clientX, y: e.clientY };
+            }
         });
 
-        function moveCamera(x, y, z) {
-            camera.position.x += x;
-            camera.position.y += y;
-            camera.position.z += z;
-        }
+        document.addEventListener('mouseup', () => {
+            isMouseDown = false;
+        });
+
+        // Keyboard controls
+        document.addEventListener('keydown', (e) => {
+            switch(e.key.toLowerCase()) {
+                case 'w': cameraMove.forward = 1; break;
+                case 's': cameraMove.backward = 1; break;
+                case 'a': cameraMove.left = 1; break;
+                case 'd': cameraMove.right = 1; break;
+                case 'q': cameraMove.down = 1; break;
+                case 'e': cameraMove.up = 1; break;
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            switch(e.key.toLowerCase()) {
+                case 'w': cameraMove.forward = 0; break;
+                case 's': cameraMove.backward = 0; break;
+                case 'a': cameraMove.left = 0; break;
+                case 'd': cameraMove.right = 0; break;
+                case 'q': cameraMove.down = 0; break;
+                case 'e': cameraMove.up = 0; break;
+            }
+        });
 
         function toggleSlowMo() {
             isSlowMo = !isSlowMo;
@@ -223,8 +253,20 @@
         function resetScene() {
             // Remove all objects
             objects.forEach(obj => {
-                if (obj.mesh) scene.remove(obj.mesh);
-                if (obj.body) world.remove(obj.body);
+                if (obj.mesh) {
+                    if (Array.isArray(obj.mesh)) {
+                        obj.mesh.forEach(mesh => scene.remove(mesh));
+                    } else {
+                        scene.remove(obj.mesh);
+                    }
+                }
+                if (obj.body) {
+                    if (Array.isArray(obj.body)) {
+                        obj.body.forEach(body => world.removeBody(body));
+                    } else {
+                        world.removeBody(obj.body);
+                    }
+                }
                 if (obj.constraints) {
                     obj.constraints.forEach(constraint => world.removeConstraint(constraint));
                 }
@@ -234,10 +276,11 @@
 
         function spawnBlock() {
             const size = { x: 1, y: 1, z: 1 };
+            const direction = getCameraDirection();
             const position = {
-                x: camera.position.x + mouseX * 10,
-                y: camera.position.y + mouseY * 10 + 5,
-                z: camera.position.z + mouseZ * 10
+                x: camera.position.x + direction.x * 5,
+                y: camera.position.y + direction.y * 5,
+                z: camera.position.z + direction.z * 5
             };
 
             // Create mesh
@@ -263,10 +306,11 @@
 
         function spawnBall() {
             const radius = 0.5;
+            const direction = getCameraDirection();
             const position = {
-                x: camera.position.x + mouseX * 10,
-                y: camera.position.y + mouseY * 10 + 5,
-                z: camera.position.z + mouseZ * 10
+                x: camera.position.x + direction.x * 5,
+                y: camera.position.y + direction.y * 5,
+                z: camera.position.z + direction.z * 5
             };
 
             // Create mesh
@@ -292,10 +336,11 @@
 
         function spawnSand() {
             const radius = 0.2;
+            const direction = getCameraDirection();
             const position = {
-                x: camera.position.x + mouseX * 10,
-                y: camera.position.y + mouseY * 10 + 5,
-                z: camera.position.z + mouseZ * 10
+                x: camera.position.x + direction.x * 5,
+                y: camera.position.y + direction.y * 5,
+                z: camera.position.z + direction.z * 5
             };
 
             // Create mesh
@@ -323,12 +368,13 @@
             const quality = qualitySelect.value;
             const count = quality === 'low' ? 5 : quality === 'medium' ? 10 : 20;
             const radius = 0.15;
+            const direction = getCameraDirection();
 
             for (let i = 0; i < count; i++) {
                 const position = {
-                    x: camera.position.x + mouseX * 10 + (Math.random() - 0.5) * 2,
-                    y: camera.position.y + mouseY * 10 + 5,
-                    z: camera.position.z + mouseZ * 10 + (Math.random() - 0.5) * 2
+                    x: camera.position.x + direction.x * 5 + (Math.random() - 0.5) * 2,
+                    y: camera.position.y + direction.y * 5 + (Math.random() - 0.5) * 2,
+                    z: camera.position.z + direction.z * 5 + (Math.random() - 0.5) * 2
                 };
 
                 // Create mesh
@@ -354,10 +400,11 @@
         }
 
         function spawnRagdoll() {
+            const direction = getCameraDirection();
             const position = {
-                x: camera.position.x + mouseX * 10,
-                y: camera.position.y + mouseY * 10 + 5,
-                z: camera.position.z + mouseZ * 10
+                x: camera.position.x + direction.x * 5,
+                y: camera.position.y + direction.y * 5,
+                z: camera.position.z + direction.z * 5
             };
 
             // Create head
@@ -462,7 +509,7 @@
             );
 
             const rightArmConstraint = new CANNON.PointToPointConstraint(
-                rightArmBody, new CANNO.Vec3(0, -0.4, 0),
+                rightArmBody, new CANNON.Vec3(0, -0.4, 0),
                 torsoBody, new CANNON.Vec3(0.4, 0.3, 0)
             );
 
@@ -489,6 +536,12 @@
             });
         }
 
+        function getCameraDirection() {
+            const direction = new THREE.Vector3();
+            camera.getWorldDirection(direction);
+            return direction;
+        }
+
         // Mouse picking
         const raycaster = new THREE.Raycaster();
         const mouse = new THREE.Vector2();
@@ -510,7 +563,11 @@
                             pickedObject = objects[i];
                             // Remove from physics world
                             if (pickedObject.body) {
-                                world.removeBody(pickedObject.body);
+                                if (Array.isArray(pickedObject.body)) {
+                                    pickedObject.body.forEach(body => world.removeBody(body));
+                                } else {
+                                    world.removeBody(pickedObject.body);
+                                }
                             }
                             break;
                         }
@@ -519,14 +576,22 @@
             } else if (pickedObject) {
                 // Yeet the picked object
                 if (pickedObject.body) {
-                    world.addBody(pickedObject.body);
+                    if (Array.isArray(pickedObject.body)) {
+                        pickedObject.body.forEach(body => world.addBody(body));
+                    } else {
+                        world.addBody(pickedObject.body);
+                    }
                     // Apply force in camera direction
                     const force = new CANNON.Vec3(
-                        mouseX * 20,
-                        mouseY * 20,
-                        -10
+                        getCameraDirection().x * 20,
+                        getCameraDirection().y * 20,
+                        getCameraDirection().z * 20
                     );
-                    pickedObject.body.applyImpulse(force, pickedObject.body.position);
+                    if (Array.isArray(pickedObject.body)) {
+                        pickedObject.body.forEach(body => body.applyImpulse(force, body.position));
+                    } else {
+                        pickedObject.body.applyImpulse(force, pickedObject.body.position);
+                    }
                 }
                 pickedObject = null;
             }
@@ -544,6 +609,23 @@
             const time = clock.getElapsedTime();
             const deltaTime = time - lastTime;
             lastTime = time;
+
+            // Update camera rotation
+            camera.rotation.y = cameraRotation.y;
+            camera.rotation.x = cameraRotation.x;
+
+            // Update camera position
+            const moveSpeed = 0.2;
+            const direction = getCameraDirection();
+            const right = new THREE.Vector3();
+            right.crossVectors(direction, new THREE.Vector3(0, 1, 0)).normalize();
+
+            if (cameraMove.forward) camera.position.addScaledVector(direction, moveSpeed);
+            if (cameraMove.backward) camera.position.addScaledVector(direction, -moveSpeed);
+            if (cameraMove.left) camera.position.addScaledVector(right, -moveSpeed);
+            if (cameraMove.right) camera.position.addScaledVector(right, moveSpeed);
+            if (cameraMove.up) camera.position.y += moveSpeed;
+            if (cameraMove.down) camera.position.y -= moveSpeed;
 
             // Update physics
             world.step(1/60, deltaTime, 3);
