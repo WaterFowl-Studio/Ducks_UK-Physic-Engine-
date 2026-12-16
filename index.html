@@ -11,6 +11,7 @@
             font-family: Arial, sans-serif;
             background: #111;
             color: #fff;
+            touch-action: none;
         }
         #container {
             position: relative;
@@ -25,6 +26,9 @@
             padding: 10px;
             border-radius: 5px;
             z-index: 100;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
         }
         #menu {
             display: flex;
@@ -42,6 +46,9 @@
         button:hover {
             background: #555;
         }
+        button.active {
+            background: #4CAF50;
+        }
         #stats {
             position: absolute;
             bottom: 10px;
@@ -51,31 +58,48 @@
             border-radius: 5px;
             font-size: 12px;
         }
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: white;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            border: 1px solid black;
+        }
     </style>
 </head>
 <body>
-    <div id="container"></div>
+    <div id="container">
+        <div id="crosshair"></div>
+    </div>
     <div id="ui">
         <div id="menu">
             <button id="reset">Reset Scene</button>
             <button id="slowmo">Slow Motion: OFF</button>
             <div>
-                <button id="block">Block</button>
+                <button id="block" class="active">Block</button>
                 <button id="ball">Ball</button>
                 <button id="sand">Sand</button>
                 <button id="water">Water</button>
                 <button id="ragdoll">Ragdoll</button>
             </div>
+            <div>
+                <button id="quality">Quality: Medium</button>
+            </div>
         </div>
     </div>
-    <div id="stats">FPS: --</div>
+    <div id="stats">FPS: -- | Objects: 0</div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
     <script>
         // Main application
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x111111);
+        scene.background = new THREE.Color(0x333333);
 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
         camera.position.set(0, 5, 10);
@@ -91,6 +115,8 @@
         world.gravity.set(0, -9.82, 0);
         world.broadphase = new CANNON.NaiveBroadphase();
         world.solver.iterations = 10;
+        world.defaultContactMaterial.friction = 0.4;
+        world.defaultContactMaterial.restitution = 0.3;
 
         // Lighting
         const ambientLight = new THREE.AmbientLight(0x404040);
@@ -106,9 +132,9 @@
         scene.add(directionalLight);
 
         // Ground
-        const groundGeometry = new THREE.PlaneGeometry(20, 20);
+        const groundGeometry = new THREE.PlaneGeometry(50, 50);
         const groundMaterial = new THREE.MeshStandardMaterial({
-            color: 0x333333,
+            color: 0x444444,
             roughness: 0.8,
             metalness: 0.2
         });
@@ -125,17 +151,17 @@
         world.addBody(groundBody);
 
         // Walls
-        const wallGeometry = new THREE.BoxGeometry(20, 5, 0.5);
+        const wallGeometry = new THREE.BoxGeometry(50, 10, 0.5);
         const wallMaterial = new THREE.MeshStandardMaterial({
-            color: 0x333333,
+            color: 0x444444,
             side: THREE.DoubleSide
         });
 
         const walls = [
-            { position: new THREE.Vector3(0, 2.5, -10), rotation: new THREE.Euler(0, 0, 0) },
-            { position: new THREE.Vector3(0, 2.5, 10), rotation: new THREE.Euler(0, Math.PI, 0) },
-            { position: new THREE.Vector3(-10, 2.5, 0), rotation: new THREE.Euler(0, Math.PI / 2, 0) },
-            { position: new THREE.Vector3(10, 2.5, 0), rotation: new THREE.Euler(0, -Math.PI / 2, 0) }
+            { position: new THREE.Vector3(0, 5, -25), rotation: new THREE.Euler(0, 0, 0) },
+            { position: new THREE.Vector3(0, 5, 25), rotation: new THREE.Euler(0, Math.PI, 0) },
+            { position: new THREE.Vector3(-25, 5, 0), rotation: new THREE.Euler(0, Math.PI / 2, 0) },
+            { position: new THREE.Vector3(25, 5, 0), rotation: new THREE.Euler(0, -Math.PI / 2, 0) }
         ];
 
         walls.forEach(wall => {
@@ -145,7 +171,7 @@
             mesh.receiveShadow = true;
             scene.add(mesh);
 
-            const shape = new CANNON.Box(new CANNON.Vec3(10, 2.5, 0.25));
+            const shape = new CANNON.Box(new CANNON.Vec3(25, 5, 0.25));
             const body = new CANNON.Body({ mass: 0 });
             body.addShape(shape);
             body.position.set(wall.position.x, wall.position.y, wall.position.z);
@@ -156,6 +182,7 @@
         // Objects
         const objects = [];
         const physicsBodies = [];
+        const particles = [];
 
         // Block
         function createBlock(position) {
@@ -209,7 +236,7 @@
 
         // Sand
         function createSand(position) {
-            const geometry = new THREE.SphereGeometry(0.2, 8, 8);
+            const geometry = new THREE.SphereGeometry(0.15, 8, 8);
             const material = new THREE.MeshStandardMaterial({
                 color: 0xcccc66,
                 roughness: 0.9,
@@ -221,7 +248,7 @@
             mesh.receiveShadow = true;
             scene.add(mesh);
 
-            const shape = new CANNON.Sphere(0.2);
+            const shape = new CANNON.Sphere(0.15);
             const body = new CANNON.Body({ mass: 0.5 });
             body.addShape(shape);
             body.position.copy(position);
@@ -234,41 +261,43 @@
 
         // Water
         function createWater(position) {
-            const geometry = new THREE.SphereGeometry(0.3, 16, 16);
-            const material = new THREE.MeshStandardMaterial({
-                color: 0x3366ff,
-                transparent: true,
-                opacity: 0.7,
-                roughness: 0.1,
-                metalness: 0.0
-            });
-            const mesh = new THREE.Mesh(geometry, material);
-            mesh.position.copy(position);
-            mesh.castShadow = true;
-            mesh.receiveShadow = true;
-            scene.add(mesh);
+            const quality = document.getElementById('quality').textContent.includes('Low') ? 5 :
+                          document.getElementById('quality').textContent.includes('High') ? 20 : 10;
 
-            const shape = new CANNON.Sphere(0.3);
-            const body = new CANNON.Body({ mass: 0.3 });
-            body.addShape(shape);
-            body.position.copy(position);
-            world.addBody(body);
+            for (let i = 0; i < quality; i++) {
+                const geometry = new THREE.SphereGeometry(0.1, 8, 8);
+                const material = new THREE.MeshStandardMaterial({
+                    color: 0x3366ff,
+                    transparent: true,
+                    opacity: 0.8,
+                    roughness: 0.1,
+                    metalness: 0.0
+                });
+                const mesh = new THREE.Mesh(geometry, material);
+                mesh.position.copy(position);
+                mesh.position.x += (Math.random() - 0.5) * 0.5;
+                mesh.position.y += (Math.random() - 0.5) * 0.5;
+                mesh.position.z += (Math.random() - 0.5) * 0.5;
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                scene.add(mesh);
 
-            objects.push(mesh);
-            physicsBodies.push(body);
-            return { mesh, body };
+                const shape = new CANNON.Sphere(0.1);
+                const body = new CANNON.Body({ mass: 0.2 });
+                body.addShape(shape);
+                body.position.copy(mesh.position);
+                world.addBody(body);
+
+                objects.push(mesh);
+                physicsBodies.push(body);
+                particles.push({ mesh, body });
+            }
         }
 
         // Ragdoll
         function createRagdoll(position) {
             const group = new THREE.Group();
             scene.add(group);
-
-            const shape = new CANNON.Box(new CANNON.Vec3(0.2, 0.5, 0.2));
-            const body = new CANNON.Body({ mass: 1 });
-            body.addShape(shape);
-            body.position.copy(position);
-            world.addBody(body);
 
             // Head
             const headGeometry = new THREE.SphereGeometry(0.25, 16, 16);
@@ -320,9 +349,75 @@
             rightLeg.receiveShadow = true;
             group.add(rightLeg);
 
+            // Physics bodies for each part
+            const headShape = new CANNON.Sphere(0.25);
+            const headBody = new CANNON.Body({ mass: 1 });
+            headBody.addShape(headShape);
+            headBody.position.set(position.x, position.y + 1.2, position.z);
+            world.addBody(headBody);
+
+            const torsoShape = new CANNON.Box(new CANNON.Vec3(0.2, 0.4, 0.15));
+            const torsoBody = new CANNON.Body({ mass: 2 });
+            torsoBody.addShape(torsoShape);
+            torsoBody.position.set(position.x, position.y + 0.6, position.z);
+            world.addBody(torsoBody);
+
+            const armShape = new CANNON.Box(new CANNON.Vec3(0.15, 0.05, 0.05));
+            const leftArmBody = new CANNON.Body({ mass: 0.5 });
+            leftArmBody.addShape(armShape);
+            leftArmBody.position.set(position.x - 0.4, position.y + 1.0, position.z);
+            world.addBody(leftArmBody);
+
+            const rightArmBody = new CANNON.Body({ mass: 0.5 });
+            rightArmBody.addShape(armShape);
+            rightArmBody.position.set(position.x + 0.4, position.y + 1.0, position.z);
+            world.addBody(rightArmBody);
+
+            const legShape = new CANNON.Box(new CANNON.Vec3(0.075, 0.2, 0.075));
+            const leftLegBody = new CANNON.Body({ mass: 0.8 });
+            leftLegBody.addShape(legShape);
+            leftLegBody.position.set(position.x - 0.15, position.y + 0.2, position.z);
+            world.addBody(leftLegBody);
+
+            const rightLegBody = new CANNON.Body({ mass: 0.8 });
+            rightLegBody.addShape(legShape);
+            rightLegBody.position.set(position.x + 0.15, position.y + 0.2, position.z);
+            world.addBody(rightLegBody);
+
+            // Connect parts with constraints
+            const headConstraint = new CANNON.PointToPointConstraint(
+                headBody, new CANNON.Vec3(0, -0.25, 0),
+                torsoBody, new CANNON.Vec3(0, 0.4, 0)
+            );
+            world.addConstraint(headConstraint);
+
+            const leftArmConstraint = new CANNON.PointToPointConstraint(
+                leftArmBody, new CANNON.Vec3(0.15, 0, 0),
+                torsoBody, new CANNON.Vec3(-0.2, 0.4, 0)
+            );
+            world.addConstraint(leftArmConstraint);
+
+            const rightArmConstraint = new CANNON.PointToPointConstraint(
+                rightArmBody, new CANNON.Vec3(-0.15, 0, 0),
+                torsoBody, new CANNON.Vec3(0.2, 0.4, 0)
+            );
+            world.addConstraint(rightArmConstraint);
+
+            const leftLegConstraint = new CANNON.PointToPointConstraint(
+                leftLegBody, new CANNON.Vec3(0, 0.2, 0),
+                torsoBody, new CANNON.Vec3(-0.1, -0.4, 0)
+            );
+            world.addConstraint(leftLegConstraint);
+
+            const rightLegConstraint = new CANNON.PointToPointConstraint(
+                rightLegBody, new CANNON.Vec3(0, 0.2, 0),
+                torsoBody, new CANNON.Vec3(0.1, -0.4, 0)
+            );
+            world.addConstraint(rightLegConstraint);
+
             objects.push(group);
-            physicsBodies.push(body);
-            return { group, body };
+            physicsBodies.push(headBody, torsoBody, leftArmBody, rightArmBody, leftLegBody, rightLegBody);
+            return { group, bodies: [headBody, torsoBody, leftArmBody, rightArmBody, leftLegBody, rightLegBody] };
         }
 
         // Controls
@@ -330,12 +425,34 @@
         let isSlowMo = false;
         let mouseDown = false;
         let mouseX = 0, mouseY = 0;
+        const moveSpeed = 0.2;
+        const moveKeys = { w: false, a: false, s: false, d: false };
 
-        document.getElementById('block').addEventListener('click', () => currentObjectType = 'block');
-        document.getElementById('ball').addEventListener('click', () => currentObjectType = 'ball');
-        document.getElementById('sand').addEventListener('click', () => currentObjectType = 'sand');
-        document.getElementById('water').addEventListener('click', () => currentObjectType = 'water');
-        document.getElementById('ragdoll').addEventListener('click', () => currentObjectType = 'ragdoll');
+        document.getElementById('block').addEventListener('click', () => {
+            currentObjectType = 'block';
+            document.querySelectorAll('#menu button').forEach(btn => btn.classList.remove('active'));
+            document.getElementById('block').classList.add('active');
+        });
+        document.getElementById('ball').addEventListener('click', () => {
+            currentObjectType = 'ball';
+            document.querySelectorAll('#menu button').forEach(btn => btn.classList.remove('active'));
+            document.getElementById('ball').classList.add('active');
+        });
+        document.getElementById('sand').addEventListener('click', () => {
+            currentObjectType = 'sand';
+            document.querySelectorAll('#menu button').forEach(btn => btn.classList.remove('active'));
+            document.getElementById('sand').classList.add('active');
+        });
+        document.getElementById('water').addEventListener('click', () => {
+            currentObjectType = 'water';
+            document.querySelectorAll('#menu button').forEach(btn => btn.classList.remove('active'));
+            document.getElementById('water').classList.add('active');
+        });
+        document.getElementById('ragdoll').addEventListener('click', () => {
+            currentObjectType = 'ragdoll';
+            document.querySelectorAll('#menu button').forEach(btn => btn.classList.remove('active'));
+            document.getElementById('ragdoll').classList.add('active');
+        });
 
         document.getElementById('reset').addEventListener('click', () => {
             objects.forEach(obj => {
@@ -346,14 +463,46 @@
                 }
             });
             physicsBodies.forEach(body => world.removeBody(body));
+            particles.forEach(particle => {
+                scene.remove(particle.mesh);
+                world.removeBody(particle.body);
+            });
+
             objects.length = 0;
             physicsBodies.length = 0;
+            particles.length = 0;
         });
 
         document.getElementById('slowmo').addEventListener('click', () => {
             isSlowMo = !isSlowMo;
             world.gravity.set(0, isSlowMo ? -4.91 : -9.82, 0);
             document.getElementById('slowmo').textContent = `Slow Motion: ${isSlowMo ? 'ON' : 'OFF'}`;
+        });
+
+        document.getElementById('quality').addEventListener('click', () => {
+            const current = document.getElementById('quality').textContent;
+            if (current.includes('Low')) {
+                document.getElementById('quality').textContent = 'Quality: Medium';
+            } else if (current.includes('Medium')) {
+                document.getElementById('quality').textContent = 'Quality: High';
+            } else {
+                document.getElementById('quality').textContent = 'Quality: Low';
+            }
+        });
+
+        // WASD movement
+        document.addEventListener('keydown', (e) => {
+            if (e.key.toLowerCase() === 'w') moveKeys.w = true;
+            if (e.key.toLowerCase() === 'a') moveKeys.a = true;
+            if (e.key.toLowerCase() === 's') moveKeys.s = true;
+            if (e.key.toLowerCase() === 'd') moveKeys.d = true;
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (e.key.toLowerCase() === 'w') moveKeys.w = false;
+            if (e.key.toLowerCase() === 'a') moveKeys.a = false;
+            if (e.key.toLowerCase() === 's') moveKeys.s = false;
+            if (e.key.toLowerCase() === 'd') moveKeys.d = false;
         });
 
         // Mouse/touch controls
@@ -414,6 +563,22 @@
         window.addEventListener('touchstart', onTouchStart, { passive: false });
         window.addEventListener('touchend', onTouchEnd);
 
+        // Camera movement
+        function updateCameraPosition() {
+            const moveVector = new THREE.Vector3();
+
+            if (moveKeys.w) moveVector.z -= moveSpeed;
+            if (moveKeys.s) moveVector.z += moveSpeed;
+            if (moveKeys.a) moveVector.x -= moveSpeed;
+            if (moveKeys.d) moveVector.x += moveSpeed;
+
+            if (moveVector.length() > 0) {
+                moveVector.normalize();
+                moveVector.multiplyScalar(moveSpeed);
+                camera.position.add(moveVector);
+            }
+        }
+
         // Animation loop
         const clock = new THREE.Clock();
         function animate() {
@@ -428,12 +593,29 @@
                     objects[index].position.copy(body.position);
                     objects[index].quaternion.copy(body.quaternion);
                 } else if (objects[index] instanceof THREE.Group) {
-                    objects[index].position.copy(body.position);
-                    objects[index].quaternion.copy(body.quaternion);
+                    // For ragdolls, update each part
+                    const parts = objects[index].children;
+                    const bodies = physicsBodies.slice(index * 6, (index + 1) * 6);
+
+                    parts.forEach((part, i) => {
+                        part.position.copy(bodies[i].position);
+                        part.quaternion.copy(bodies[i].quaternion);
+                    });
                 }
             });
 
+            // Update particles
+            particles.forEach(particle => {
+                particle.mesh.position.copy(particle.body.position);
+                particle.mesh.quaternion.copy(particle.body.quaternion);
+            });
+
+            updateCameraPosition();
             renderer.render(scene, camera);
+
+            // Update stats
+            document.getElementById('stats').textContent =
+                `FPS: ${Math.round(1/delta)} | Objects: ${objects.length}`;
         }
 
         // Handle window resize
